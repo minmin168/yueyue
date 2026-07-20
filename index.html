@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="月月陪伴" />
+<meta name="theme-color" content="#ECE1CF" />
+<title>🌸 月月陪伴</title>
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23ECE1CF'/%3E%3Ctext x='50' y='68' font-size='56' text-anchor='middle'%3E%F0%9F%8C%B8%3C/text%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext x='50' y='78' font-size='72' text-anchor='middle'%3E%F0%9F%8C%B8%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&display=swap" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: 'Nunito','PingFang TC','Microsoft JhengHei','Heiti TC',sans-serif;
+    background: #ECE1CF; color: #4A3A33;
+  }
+  input, textarea, button { font-family: inherit; }
+  input[type=range]{ -webkit-appearance:none; height:6px; border-radius:999px; background:#E5D8C4; }
+  input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:22px; height:22px; border-radius:999px; background:#C58E92; border:3px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.15); }
+  @keyframes mm-idle   { 0%,100%{transform:scale(1)} 50%{transform:scale(1.03)} }
+  @keyframes mm-bob    { 0%,100%{transform:translateY(0) scale(1)} 50%{transform:translateY(-2.5px) scale(1.05)} }
+  @keyframes mm-breathe{ 0%,100%{transform:scale(1)} 50%{transform:scale(1.07)} }
+  @keyframes mm-sway   { 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(5deg)} }
+  @keyframes mm-shake  { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-1.6px)} 60%{transform:translateX(1.6px)} }
+  @keyframes mm-sink   { 0%,100%{transform:translateY(0)} 50%{transform:translateY(2px)} }
+  @keyframes mm-cheek  { 0%,100%{opacity:.35} 50%{opacity:.75} }
+  @keyframes mm-zfloat { 0%{transform:translateY(0);opacity:0} 25%{opacity:.9} 100%{transform:translateY(-7px);opacity:0} }
+  @keyframes mm-sweat  { 0%{transform:translateY(0);opacity:0} 30%{opacity:.9} 100%{transform:translateY(6px);opacity:0} }
+  @media (prefers-reduced-motion: reduce){ svg g, svg .mm-acc { animation:none !important; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useMemo, useCallback } = React;
+
+/* ---------- 調色盤 ---------- */
+const C = {
+  bg:"#ECE1CF", bgSoft:"#F4ECDD", surface:"#FBF6ED", primary:"#C58E92",
+  primarySoft:"#E7CCCD", text:"#4A3A33", textSoft:"#9C897C", line:"#E5D8C4",
+  period:"#C97F84", ovulation:"#E0AC5F", fertile:"#9FB28B", today:"#7B5A4C",
+};
+
+/* ---------- 日期工具 ---------- */
+const toKey = (d) => { const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,"0"),day=String(d.getDate()).padStart(2,"0"); return `${y}-${m}-${day}`; };
+const fromKey = (s) => { const [y,m,d]=s.split("-").map(Number); return new Date(y,m-1,d,12); };
+const addDays = (d,n) => { const x=new Date(d); x.setDate(x.getDate()+n); return x; };
+const dayDiff = (a,b) => Math.round((fromKey(toKey(b))-fromKey(toKey(a)))/86400000);
+const dayOfYear = (d) => { const s=new Date(d.getFullYear(),0,0,12); return Math.floor((fromKey(toKey(d))-s)/86400000); };
+const WEEK = ["日","一","二","三","四","五","六"];
+
+/* ---------- 儲存 (localStorage) ---------- */
+const STORE_KEY = "ptracker_data_v1";
+function loadData(){ try{ const s=localStorage.getItem(STORE_KEY); return s?JSON.parse(s):null; }catch(e){ return null; } }
+function saveData(d){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(d)); }catch(e){} }
+const DEFAULT_DATA = {
+  settings:{ cycleLength:28, periodLength:5 },
+  periods:[], logs:{},
+  reminders:{ before3:true, ovulation:true, nightly:true, warmth:true },
+};
+
+/* ---------- 週期計算 ---------- */
+function computeCycleStats(data){
+  const periods=[...data.periods].sort();
+  const last=periods.length?periods[periods.length-1]:null;
+  let cycleLen=data.settings.cycleLength;
+  if(periods.length>=2){
+    const diffs=[]; for(let i=1;i<periods.length;i++) diffs.push(dayDiff(fromKey(periods[i-1]),fromKey(periods[i])));
+    const avg=Math.round(diffs.reduce((a,b)=>a+b,0)/diffs.length);
+    cycleLen=Math.min(40,Math.max(20,avg));
+  }
+  return { last, cycleLen, periodLen:data.settings.periodLength };
+}
+function cycleInfo(date,last,cycleLen,periodLen){
+  if(!last) return null;
+  const off=dayDiff(fromKey(last),date);
+  const idx=Math.floor(off/cycleLen);
+  const cycleStart=addDays(fromKey(last),idx*cycleLen);
+  const cd=dayDiff(cycleStart,date)+1;
+  const ovul=cycleLen-14;
+  let phase="normal";
+  if(cd<=periodLen) phase="period";
+  else if(cd===ovul) phase="ovulation";
+  else if(cd>=ovul-5 && cd<=ovul+1) phase="fertile";
+  return { cycleDay:cd, phase, cycleStart, idx };
+}
+const PHASE_META = {
+  period:{label:"❤️ 生理期",color:C.period}, ovulation:{label:"💛 排卵日",color:C.ovulation},
+  fertile:{label:"🌿 易受孕期",color:C.fertile}, normal:{label:"☕ 一般期",color:C.textSoft},
+};
+
+/* ---------- 月月悄悄話 ---------- */
+const MESSAGES = {
+  period:[ "辛苦了，今天給自己點一杯熱飲吧 ☕","月月在這裡陪你，肚子悶悶的話就多休息一下 🤎",
+    "身體在努力工作，別太逼自己 🌸","月月幫你貼上暖暖包，腹部要好好保暖喔 🔥",
+    "疼痛只是暫時的，你已經很勇敢了，月月都看見了 🌷" ],
+  ovulation:[ "今天是排卵日，注意身體的小變化喔 ✨","月月提醒你：體溫可能悄悄升高，記得量一下 💛" ],
+  fertile:[ "身體活力滿滿的階段，享受今天吧 🌿","月月覺得你今天狀態很好，聆聽身體的訊號 🌱" ],
+  normal:[ "今天也是充滿活力的一天，記得多微笑喔 ✨","月月想跟你說：喝口水、深呼吸，你做得很好 🍃",
+    "照顧好自己，就是最溫柔的事 🤎","無論忙不忙，月月都會在這裡陪著你 ☁️","月月幫你記著今天，別忘了對自己好一點 🌼" ],
+};
+const pickMessage=(phase,date)=>{ const l=MESSAGES[phase]||MESSAGES.normal; return l[dayOfYear(date)%l.length]; };
+
+/* ---------- 圖示 ---------- */
+function Ic({name,size=22,color="currentColor",sw=2,fill="none"}){
+  const P={
+    home:"M4 11 L12 4 L20 11 M6 10 V19 H18 V10",
+    calendar:"M5 6 h14 v13 h-14 z M8 3 v4 M16 3 v4 M5 10 h14",
+    edit:"M5 19 h14 M15 5 l3 3 l-9 9 l-4 1 l1 -4 z",
+    chart:"M4 19 H20 M7 19 V12 M12 19 V6 M17 19 V15",
+    bell:"M18 16 H6 c1 -1 2 -2 2 -6 a4 4 0 0 1 8 0 c0 4 1 5 2 6 z M10 19 a2 2 0 0 0 4 0",
+    gear:"M12 9 a3 3 0 1 0 0 6 a3 3 0 0 0 0 -6 M12 3 v3 M12 18 v3 M3 12 h3 M18 12 h3 M5.6 5.6 l2 2 M16.4 16.4 l2 2 M18.4 5.6 l-2 2 M7.6 16.4 l-2 2",
+    plus:"M12 5 V19 M5 12 H19", minus:"M5 12 H19",
+    chevL:"M15 5 L8 12 L15 19", chevR:"M9 5 L16 12 L9 19",
+    x:"M6 6 L18 18 M18 6 L6 18", check:"M5 12 L10 17 L19 6",
+    heart:"M12 20 C12 20 4 14 4 9 a4 4 0 0 1 8 -1 a4 4 0 0 1 8 1 c0 5 -8 11 -8 11 z",
+    moon:"M20 14 a8 8 0 1 1 -8 -10 a6 6 0 0 0 8 10 z",
+  }[name];
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={fill} stroke={color}
+      strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+      <path d={P} />
+    </svg>
+  );
+}
+
+/* ---------- 心情臉譜 ---------- */
+const MOODS = [
+  {id:"happy",label:"開心",color:"#E6B6A5"},{id:"calm",label:"平靜",color:"#B7C6A4"},
+  {id:"tired",label:"疲倦",color:"#CBB79B"},{id:"anxious",label:"焦慮",color:"#C4A4B6"},
+  {id:"down",label:"沮喪",color:"#A9B0C0"},
+];
+function MoodFace({id,size=44,active}){
+  const stroke=C.text, sw=2.4;
+  const eye=(cx,cy,closed)=> closed
+    ? <path d={`M${cx-3} ${cy} q3 3 6 0`} stroke={stroke} strokeWidth={sw} fill="none" strokeLinecap="round"/>
+    : <circle cx={cx} cy={cy} r={1.9} fill={stroke}/>;
+  const mood=MOODS.find(m=>m.id===id)||MOODS[0];
+  const mouths={
+    happy:<path d="M17 27 q7 8 14 0" stroke={stroke} strokeWidth={sw} fill="none" strokeLinecap="round"/>,
+    calm:<path d="M19 28 h10" stroke={stroke} strokeWidth={sw} fill="none" strokeLinecap="round"/>,
+    tired:<path d="M19 29 q5 -3 10 0" stroke={stroke} strokeWidth={sw} fill="none" strokeLinecap="round"/>,
+    anxious:<path d="M18 29 q3 -4 6 0 q3 4 6 0" stroke={stroke} strokeWidth={sw} fill="none" strokeLinecap="round"/>,
+    down:<path d="M17 31 q7 -8 14 0" stroke={stroke} strokeWidth={sw} fill="none" strokeLinecap="round"/>,
+  };
+  const brows=id==="anxious"?<React.Fragment>
+    <path d="M14 15 l5 2" stroke={stroke} strokeWidth={sw} strokeLinecap="round"/>
+    <path d="M34 15 l-5 2" stroke={stroke} strokeWidth={sw} strokeLinecap="round"/>
+  </React.Fragment>:null;
+  const FA={ happy:"mm-bob 2.2s ease-in-out infinite", calm:"mm-breathe 3.2s ease-in-out infinite",
+    tired:"mm-sway 3.4s ease-in-out infinite", anxious:"mm-shake 0.5s ease-in-out infinite",
+    down:"mm-sink 3s ease-in-out infinite" };
+  const anim=active?FA[id]:"mm-idle 3.6s ease-in-out infinite";
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" style={{overflow:"visible"}}>
+      <g style={{animation:anim, transformOrigin:"center", transformBox:"fill-box"}}>
+        <circle cx="24" cy="24" r="21" fill={mood.color} stroke={active?C.text:"transparent"} strokeWidth="2.5"/>
+        {brows}
+        {eye(18,21,id==="tired"||id==="calm")}
+        {eye(30,21,id==="tired"||id==="calm")}
+        {id==="happy" && <React.Fragment>
+          <circle cx="14" cy="26" r="2.4" fill="#D98D8D" opacity="0.5" style={active?{animation:"mm-cheek 2.2s ease-in-out infinite"}:undefined}/>
+          <circle cx="34" cy="26" r="2.4" fill="#D98D8D" opacity="0.5" style={active?{animation:"mm-cheek 2.2s ease-in-out infinite"}:undefined}/>
+        </React.Fragment>}
+        {mouths[id]}
+      </g>
+      {active && id==="tired" && <text className="mm-acc" x="37" y="14" fontSize="9" fontWeight="800" fill={C.text} style={{animation:"mm-zfloat 2.4s ease-in-out infinite"}}>z</text>}
+      {active && id==="anxious" && <circle className="mm-acc" cx="39" cy="18" r="2.2" fill="#7FA9C4" style={{animation:"mm-sweat 1.8s ease-in-out infinite"}}/>}
+    </svg>
+  );
+}
+
+/* ---------- 症狀 / 食慾 ---------- */
+const SYMPTOMS=[
+  {id:"cramp",label:"經痛",emo:"🔥"},{id:"headache",label:"頭痛",emo:"⚡"},{id:"bloat",label:"水腫",emo:"💧"},
+  {id:"chest",label:"胸脹",emo:"💗"},{id:"back",label:"腰酸",emo:"🌀"},{id:"acne",label:"長痘痘",emo:"🌸"},
+];
+const APPETITES=[{id:"high",label:"食慾大開",emo:"😋"},{id:"normal",label:"正常",emo:"🙂"},{id:"low",label:"沒食慾",emo:"😐"}];
+
+/* ---------- 小元件 ---------- */
+const Card=({children,style})=><div style={{background:C.surface,borderRadius:24,padding:18,boxShadow:"0 6px 22px rgba(120,90,70,0.08)",...style}}>{children}</div>;
+const SectionTitle=({children})=><div style={{fontSize:14,fontWeight:800,color:C.text,marginBottom:12}}>{children}</div>;
+const iconBtn={border:"none",background:"transparent",cursor:"pointer",padding:6,display:"flex",alignItems:"center",justifyContent:"center",borderRadius:12};
+const primaryBtn={width:"100%",border:"none",cursor:"pointer",background:C.primary,color:"#fff",fontSize:15,fontWeight:800,padding:"13px 0",borderRadius:16};
+const circBtn={width:48,height:48,borderRadius:999,border:`2px solid ${C.primarySoft}`,background:C.bgSoft,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"};
+const circBtnSm={width:36,height:36,borderRadius:999,border:`2px solid ${C.primarySoft}`,background:C.bgSoft,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"};
+const fieldLabel={display:"block",fontSize:13,fontWeight:800,color:C.text,marginBottom:8};
+const dateInput={width:"100%",border:`1px solid ${C.line}`,borderRadius:14,padding:12,fontSize:15,color:C.text,background:C.bgSoft,outline:"none"};
+const Empty=({text})=><div style={{fontSize:13,color:C.textSoft,textAlign:"center",padding:"14px 0",lineHeight:1.6}}>{text}</div>;
+
+/* ================= App ================= */
+function App(){
+  const [tab,setTab]=useState("home");
+  const [data,setData]=useState(()=>({...DEFAULT_DATA,...(loadData()||{})}));
+  const [logDate,setLogDate]=useState(toKey(new Date()));
+  const [showSetup,setShowSetup]=useState(false);
+  const today=useMemo(()=>new Date(),[]);
+  useEffect(()=>{ saveData(data); },[data]);
+
+  const {last,cycleLen,periodLen}=useMemo(()=>computeCycleStats(data),[data]);
+  const todayInfo=useMemo(()=>cycleInfo(today,last,cycleLen,periodLen),[today,last,cycleLen,periodLen]);
+  const updateLog=useCallback((key,patch)=>setData(d=>({...d,logs:{...d.logs,[key]:{...(d.logs[key]||{}),...patch}}})),[]);
+  const togglePeriodStart=useCallback((key)=>setData(d=>{
+    const has=d.periods.includes(key);
+    const periods=has?d.periods.filter(p=>p!==key):[...d.periods,key].sort();
+    return {...d,periods};
+  }),[]);
+
+  return (
+    <div style={{background:C.bg,minHeight:"100dvh",display:"flex",justifyContent:"center"}}>
+      <div style={{maxWidth:480,width:"100%",minHeight:"100dvh",display:"flex",flexDirection:"column",position:"relative"}}>
+        <div style={{flex:1,overflowY:"auto",padding:"22px 18px calc(96px + env(safe-area-inset-bottom))"}}>
+          {tab==="home" && <HomeView {...{today,todayInfo,last,cycleLen,periodLen,data,openSetup:()=>setShowSetup(true)}}/>}
+          {tab==="calendar" && <CalendarView {...{last,cycleLen,periodLen,data,today,onPickDay:(k)=>{setLogDate(k);setTab("log");}}}/>}
+          {tab==="log" && <LogView {...{logDate,setLogDate,data,updateLog,togglePeriodStart,today}}/>}
+          {tab==="analytics" && <AnalyticsView {...{data,cycleLen,periodLen}}/>}
+          {tab==="reminders" && <RemindersView {...{data,setData,last,cycleLen,periodLen,openSetup:()=>setShowSetup(true)}}/>}
+        </div>
+        <nav style={{position:"sticky",bottom:0,background:C.surface,borderTop:`1px solid ${C.line}`,display:"flex",padding:"8px 6px calc(10px + env(safe-area-inset-bottom))",boxShadow:"0 -4px 20px rgba(120,90,70,0.06)"}}>
+          {[{id:"home",label:"首頁",ic:"home"},{id:"calendar",label:"月曆",ic:"calendar"},{id:"log",label:"紀錄",ic:"edit"},{id:"analytics",label:"分析",ic:"chart"},{id:"reminders",label:"提醒",ic:"bell"}].map(({id,label,ic})=>{
+            const on=tab===id;
+            return (
+              <button key={id} onClick={()=>setTab(id)} style={{flex:1,border:"none",background:"transparent",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:3,color:on?C.primary:C.textSoft,padding:"4px 0"}}>
+                <Ic name={ic} size={22} color={on?C.primary:C.textSoft} sw={on?2.6:2}/>
+                <span style={{fontSize:11,fontWeight:on?800:600}}>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+      {showSetup && <SetupModal data={data} setData={setData} last={last} onClose={()=>setShowSetup(false)}/>}
+    </div>
+  );
+}
+
+/* ---------- 首頁 ---------- */
+function HomeView({today,todayInfo,last,cycleLen,periodLen,openSetup}){
+  const phase=todayInfo?todayInfo.phase:"normal";
+  const meta=PHASE_META[phase];
+  const daysUntil=todayInfo?dayDiff(today,addDays(todayInfo.cycleStart,cycleLen)):null;
+  const progress=todayInfo?todayInfo.cycleDay/cycleLen:0;
+  const R=78,STROKE=14,CIRC=2*Math.PI*R,dash=CIRC*Math.min(1,progress);
+  return (
+    <div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+        <div style={{display:"flex",alignItems:"center",gap:8}}>
+          <span style={{fontSize:20}}>🌸</span>
+          <span style={{fontSize:20,fontWeight:800,color:C.primary,letterSpacing:1}}>月月陪伴</span>
+        </div>
+        <button onClick={openSetup} style={iconBtn}><Ic name="gear" size={20} color={C.textSoft}/></button>
+      </div>
+      <div style={{marginBottom:6}}>
+        <div style={{fontSize:13,color:C.textSoft,fontWeight:700}}>{today.getFullYear()} 年 {today.getMonth()+1} 月 {today.getDate()} 日 · 週{WEEK[today.getDay()]}</div>
+        <div style={{fontSize:22,fontWeight:800,marginTop:2}}>嗨，今天過得好嗎 🌷</div>
+      </div>
+      {!last ? (
+        <Card style={{marginTop:14,textAlign:"center"}}>
+          <div style={{fontSize:15,fontWeight:800,marginBottom:6}}>先設定你的週期吧 🌸</div>
+          <div style={{fontSize:13,color:C.textSoft,marginBottom:14,lineHeight:1.6}}>告訴我上次生理期的開始日，<br/>就能幫你預測接下來的日子。</div>
+          <button onClick={openSetup} style={primaryBtn}>開始設定</button>
+        </Card>
+      ) : (
+        <React.Fragment>
+          <Card style={{marginTop:14,display:"flex",flexDirection:"column",alignItems:"center",padding:24}}>
+            <div style={{position:"relative",width:(R+STROKE)*2,height:(R+STROKE)*2}}>
+              <svg width={(R+STROKE)*2} height={(R+STROKE)*2}>
+                <circle cx={R+STROKE} cy={R+STROKE} r={R} fill="none" stroke={C.primarySoft} strokeWidth={STROKE} opacity={0.5}/>
+                <circle cx={R+STROKE} cy={R+STROKE} r={R} fill="none" stroke={meta.color} strokeWidth={STROKE} strokeLinecap="round"
+                  strokeDasharray={`${dash} ${CIRC}`} transform={`rotate(-90 ${R+STROKE} ${R+STROKE})`} style={{transition:"stroke-dasharray .6s ease"}}/>
+              </svg>
+              <div style={{position:"absolute",inset:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}>
+                {phase==="period" ? (
+                  <React.Fragment>
+                    <div style={{fontSize:13,color:C.textSoft,fontWeight:700}}>生理期第</div>
+                    <div style={{fontSize:44,fontWeight:800,lineHeight:1,color:meta.color}}>{todayInfo.cycleDay}</div>
+                    <div style={{fontSize:13,color:C.textSoft,fontWeight:700}}>天</div>
+                  </React.Fragment>
+                ) : (
+                  <React.Fragment>
+                    <div style={{fontSize:13,color:C.textSoft,fontWeight:700}}>距離下次生理期</div>
+                    <div style={{fontSize:46,fontWeight:800,lineHeight:1,color:C.primary}}>{daysUntil}</div>
+                    <div style={{fontSize:13,color:C.textSoft,fontWeight:700}}>天</div>
+                  </React.Fragment>
+                )}
+              </div>
+            </div>
+            <div style={{marginTop:16,background:meta.color,color:"#fff",padding:"8px 20px",borderRadius:999,fontSize:15,fontWeight:800}}>{meta.label}</div>
+            <div style={{marginTop:8,fontSize:12,color:C.textSoft,fontWeight:700}}>週期第 {todayInfo.cycleDay} 天 · 平均週期 {cycleLen} 天</div>
+          </Card>
+          <Card style={{marginTop:14,background:C.primarySoft}}>
+            <div style={{fontSize:12,fontWeight:800,color:C.primary,marginBottom:6}}>🧸 月月悄悄話</div>
+            <div style={{fontSize:15,fontWeight:700,lineHeight:1.7,color:C.text}}>{pickMessage(phase,today)}</div>
+          </Card>
+          <Card style={{marginTop:14}}>
+            <div style={{display:"flex",gap:10,alignItems:"center"}}>
+              <div style={{width:42,height:42,borderRadius:14,background:C.bgSoft,display:"flex",alignItems:"center",justifyContent:"center",fontSize:22}}>☕</div>
+              <div style={{fontSize:13,color:C.text,fontWeight:700,lineHeight:1.5}}>
+                {phase==="period"?"生理期記得多喝熱水、注意腹部保暖喔 ☕":(phase==="ovulation"||phase==="fertile")?"留意身體的小訊號，今天也要好好照顧自己 ✨":"別忘了到「紀錄」寫下今天的心情與身體狀況 🤎"}
+              </div>
+            </div>
+          </Card>
+        </React.Fragment>
+      )}
+    </div>
+  );
+}
+
+/* ---------- 月曆 ---------- */
+function CalendarView({last,cycleLen,periodLen,data,today,onPickDay}){
+  const [view,setView]=useState(()=>new Date(today.getFullYear(),today.getMonth(),1,12));
+  const y=view.getFullYear(),m=view.getMonth();
+  const firstDow=new Date(y,m,1,12).getDay();
+  const dim=new Date(y,m+1,0).getDate();
+  const cells=[]; for(let i=0;i<firstDow;i++) cells.push(null);
+  for(let d=1;d<=dim;d++) cells.push(new Date(y,m,d,12));
+  const isPast=(d)=>dayDiff(today,d)<0;
+  return (
+    <div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+        <button onClick={()=>setView(new Date(y,m-1,1,12))} style={iconBtn}><Ic name="chevL" size={22} color={C.text}/></button>
+        <div style={{fontSize:18,fontWeight:800}}>{y} 年 {m+1} 月</div>
+        <button onClick={()=>setView(new Date(y,m+1,1,12))} style={iconBtn}><Ic name="chevR" size={22} color={C.text}/></button>
+      </div>
+      <Card style={{padding:14}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",marginBottom:6}}>
+          {WEEK.map(w=><div key={w} style={{textAlign:"center",fontSize:12,fontWeight:800,color:C.textSoft}}>{w}</div>)}
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:2}}>
+          {cells.map((d,i)=>{
+            if(!d) return <div key={i}/>;
+            const key=toKey(d), info=cycleInfo(d,last,cycleLen,periodLen);
+            const isToday=key===toKey(today), hasLog=!!data.logs[key];
+            const meta=info?PHASE_META[info.phase]:null;
+            const colored=info&&info.phase!=="normal";
+            const past=isPast(d);
+            return (
+              <button key={i} onClick={()=>onPickDay(key)} style={{aspectRatio:"1",border:"none",cursor:"pointer",borderRadius:12,position:"relative",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",background:colored?meta.color+(past?"":"66"):"transparent",outline:isToday?`2.5px solid ${C.today}`:"none"}}>
+                <span style={{fontSize:14,fontWeight:isToday?800:600,color:colored?(past?"#fff":C.text):(isToday?C.today:C.text)}}>{d.getDate()}</span>
+                {hasLog && <span style={{position:"absolute",bottom:4,width:5,height:5,borderRadius:999,background:colored&&past?"#fff":C.primary}}/>}
+              </button>
+            );
+          })}
+        </div>
+      </Card>
+      <Card style={{marginTop:14}}>
+        <SectionTitle>圖例</SectionTitle>
+        <div style={{display:"flex",flexWrap:"wrap",gap:"10px 18px"}}>
+          <Legend color={C.period} label="生理期"/><Legend color={C.ovulation} label="排卵日"/>
+          <Legend color={C.fertile} label="易受孕期"/><Legend color={C.today} label="今天" ring/>
+        </div>
+        <div style={{marginTop:12,fontSize:12,color:C.textSoft,lineHeight:1.6}}>淡色為系統依歷史平均週期的預測，實色為已過去的日子。點任一天可快速記錄。</div>
+      </Card>
+    </div>
+  );
+}
+const Legend=({color,label,ring})=>(
+  <div style={{display:"flex",alignItems:"center",gap:7}}>
+    <span style={{width:16,height:16,borderRadius:6,background:ring?"transparent":color,border:ring?`2.5px solid ${color}`:"none"}}/>
+    <span style={{fontSize:13,fontWeight:700,color:C.text}}>{label}</span>
+  </div>
+);
+
+/* ---------- 每日紀錄 ---------- */
+function LogView({logDate,setLogDate,data,updateLog,togglePeriodStart,today}){
+  const log=data.logs[logDate]||{};
+  const isPeriodStart=data.periods.includes(logDate);
+  const d=fromKey(logDate);
+  const water=log.water||0, symptoms=log.symptoms||[];
+  const toggleSymptom=(id)=>updateLog(logDate,{symptoms:symptoms.includes(id)?symptoms.filter(s=>s!==id):[...symptoms,id]});
+  return (
+    <div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+        <button onClick={()=>setLogDate(toKey(addDays(d,-1)))} style={iconBtn}><Ic name="chevL" size={22} color={C.text}/></button>
+        <div style={{textAlign:"center"}}>
+          <div style={{fontSize:18,fontWeight:800}}>{d.getMonth()+1} 月 {d.getDate()} 日</div>
+          <div style={{fontSize:12,color:C.textSoft,fontWeight:700}}>週{WEEK[d.getDay()]}{logDate===toKey(today)?" · 今天":""}</div>
+        </div>
+        <button onClick={()=>setLogDate(toKey(addDays(d,1)))} style={iconBtn}><Ic name="chevR" size={22} color={C.text}/></button>
+      </div>
+      <Card style={{background:isPeriodStart?C.period:C.surface,marginBottom:14}}>
+        <button onClick={()=>togglePeriodStart(logDate)} style={{width:"100%",border:"none",background:"transparent",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+          <span style={{display:"flex",alignItems:"center",gap:10}}>
+            <Ic name="heart" size={22} color={isPeriodStart?"#fff":C.period} fill={isPeriodStart?"#fff":"none"}/>
+            <span style={{fontSize:15,fontWeight:800,color:isPeriodStart?"#fff":C.text}}>生理期開始日</span>
+          </span>
+          <span style={{width:26,height:26,borderRadius:999,border:`2px solid ${isPeriodStart?"#fff":C.line}`,background:isPeriodStart?"#fff":"transparent",display:"flex",alignItems:"center",justifyContent:"center"}}>
+            {isPeriodStart && <Ic name="check" size={16} color={C.period} sw={3}/>}
+          </span>
+        </button>
+      </Card>
+      <Card style={{marginBottom:14}}>
+        <SectionTitle>😊 今天的心情</SectionTitle>
+        <div style={{display:"flex",justifyContent:"space-between"}}>
+          {MOODS.map(mo=>(
+            <button key={mo.id} onClick={()=>updateLog(logDate,{mood:mo.id})} style={{border:"none",background:"transparent",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:5}}>
+              <MoodFace id={mo.id} active={log.mood===mo.id}/>
+              <span style={{fontSize:12,fontWeight:log.mood===mo.id?800:600,color:log.mood===mo.id?C.text:C.textSoft}}>{mo.label}</span>
+            </button>
+          ))}
+        </div>
+      </Card>
+      <Card style={{marginBottom:14}}>
+        <SectionTitle>😖 身體症狀（可複選）</SectionTitle>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:10}}>
+          {SYMPTOMS.map(({id,label,emo})=>{
+            const on=symptoms.includes(id);
+            return (
+              <button key={id} onClick={()=>toggleSymptom(id)} style={{border:"none",cursor:"pointer",borderRadius:16,padding:"12px 4px",background:on?C.primary:C.bgSoft,display:"flex",flexDirection:"column",alignItems:"center",gap:6}}>
+                <span style={{fontSize:20}}>{emo}</span>
+                <span style={{fontSize:12,fontWeight:700,color:on?"#fff":C.text}}>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </Card>
+      <Card style={{marginBottom:14}}>
+        <SectionTitle>💧 喝水量</SectionTitle>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+          <button onClick={()=>updateLog(logDate,{water:Math.max(0,water-250)})} style={circBtn}><Ic name="minus" size={20} color={C.primary}/></button>
+          <div style={{textAlign:"center"}}>
+            <div style={{fontSize:30,fontWeight:800,color:C.primary}}>{water}</div>
+            <div style={{fontSize:12,color:C.textSoft,fontWeight:700}}>ml · {Math.round(water/250)} 杯</div>
+          </div>
+          <button onClick={()=>updateLog(logDate,{water:water+250})} style={circBtn}><Ic name="plus" size={20} color={C.primary}/></button>
+        </div>
+        <div style={{display:"flex",gap:6,marginTop:14,justifyContent:"center"}}>
+          {Array.from({length:8}).map((_,i)=><span key={i} style={{fontSize:20,opacity:i<Math.round(water/250)?1:0.25}}>🥛</span>)}
+        </div>
+      </Card>
+      <div style={{display:"flex",gap:14,marginBottom:14}}>
+        <Card style={{flex:1}}>
+          <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:12,fontSize:14,fontWeight:800}}>⚖️ 體重</div>
+          <Stepper value={log.weight??55} step={0.1} min={30} max={150} unit="kg" onChange={v=>updateLog(logDate,{weight:v})}/>
+        </Card>
+        <Card style={{flex:1}}>
+          <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:12,fontSize:14,fontWeight:800}}>🌡️ 體溫</div>
+          <Stepper value={log.temp??36.5} step={0.1} min={35} max={40} unit="°C" onChange={v=>updateLog(logDate,{temp:v})}/>
+        </Card>
+      </div>
+      <Card style={{marginBottom:14}}>
+        <div style={{display:"flex",justifyContent:"space-between",marginBottom:10}}>
+          <div style={{display:"flex",alignItems:"center",gap:6}}><Ic name="moon" size={18} color={C.primary}/><span style={{fontSize:14,fontWeight:800}}>睡眠時數</span></div>
+          <span style={{fontSize:16,fontWeight:800,color:C.primary}}>{(log.sleep??7.5).toFixed(1)} 小時</span>
+        </div>
+        <input type="range" min={0} max={12} step={0.5} value={log.sleep??7.5} onChange={e=>updateLog(logDate,{sleep:parseFloat(e.target.value)})} style={{width:"100%"}}/>
+      </Card>
+      <Card style={{marginBottom:14}}>
+        <SectionTitle>🍽️ 食慾</SectionTitle>
+        <div style={{display:"flex",gap:10}}>
+          {APPETITES.map(a=>{
+            const on=log.appetite===a.id;
+            return <button key={a.id} onClick={()=>updateLog(logDate,{appetite:a.id})} style={{flex:1,border:"none",cursor:"pointer",borderRadius:14,padding:"12px 4px",background:on?C.primary:C.bgSoft,fontSize:13,fontWeight:700,color:on?"#fff":C.text}}><div style={{fontSize:18,marginBottom:4}}>{a.emo}</div>{a.label}</button>;
+          })}
+        </div>
+      </Card>
+      <Card>
+        <SectionTitle>📝 今日小日記</SectionTitle>
+        <textarea value={log.note||""} onChange={e=>updateLog(logDate,{note:e.target.value})} placeholder="寫下今天的心情、身體感受，或想記住的小事…" rows={3} style={{width:"100%",border:`1px solid ${C.line}`,borderRadius:14,padding:12,fontSize:14,color:C.text,background:C.bgSoft,resize:"none",outline:"none"}}/>
+        <div style={{marginTop:10,fontSize:12,color:C.fertile,fontWeight:700,textAlign:"center"}}>✓ 所有紀錄會自動保存</div>
+      </Card>
+    </div>
+  );
+}
+function Stepper({value,step,min,max,unit,onChange}){
+  const round=v=>Math.round(v/step)*step;
+  const fmt=v=>step<1?v.toFixed(1):String(Math.round(v));
+  return (
+    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+      <button onClick={()=>onChange(round(Math.max(min,value-step)))} style={circBtnSm}><Ic name="minus" size={16} color={C.primary}/></button>
+      <div style={{fontSize:22,fontWeight:800,color:C.text}}>{fmt(value)}<span style={{fontSize:12,color:C.textSoft,marginLeft:3}}>{unit}</span></div>
+      <button onClick={()=>onChange(round(Math.min(max,value+step)))} style={circBtnSm}><Ic name="plus" size={16} color={C.primary}/></button>
+    </div>
+  );
+}
+
+/* ---------- 分析 ---------- */
+function AnalyticsView({data,cycleLen,periodLen}){
+  const stats=useMemo(()=>{
+    const symCount={},moodCount={};
+    Object.values(data.logs).forEach(l=>{
+      if(l.symptoms) l.symptoms.forEach(s=>symCount[s]=(symCount[s]||0)+1);
+      if(l.mood) moodCount[l.mood]=(moodCount[l.mood]||0)+1;
+    });
+    const topSym=Object.entries(symCount).sort((a,b)=>b[1]-a[1]);
+    const topMood=Object.entries(moodCount).sort((a,b)=>b[1]-a[1]);
+    const series=Object.keys(data.logs).sort().filter(k=>{const l=data.logs[k];return l.temp!=null||l.weight!=null;}).slice(-30).map(k=>({label:`${fromKey(k).getMonth()+1}/${fromKey(k).getDate()}`,temp:data.logs[k].temp??null,weight:data.logs[k].weight??null}));
+    return {topSym,topMood,series};
+  },[data]);
+  return (
+    <div>
+      <div style={{fontSize:22,fontWeight:800,marginBottom:14}}>📊 你的身體概況</div>
+      <div style={{display:"flex",gap:14,marginBottom:14}}>
+        <StatCard big={`${cycleLen}`} unit="天" label="平均週期" color={C.primary}/>
+        <StatCard big={`${periodLen}`} unit="天" label="平均經期" color={C.period}/>
+      </div>
+      <Card style={{marginBottom:14}}>
+        <SectionTitle>😖 症狀出現次數</SectionTitle>
+        {stats.topSym.length===0 ? <Empty text="還沒有症狀紀錄，到「紀錄」按幾下就會出現囉。"/> :
+          stats.topSym.map(([id,n])=>{
+            const meta=SYMPTOMS.find(s=>s.id===id), max=stats.topSym[0][1];
+            return (
+              <div key={id} style={{marginBottom:10}}>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                  <span style={{fontSize:13,fontWeight:700}}>{meta&&meta.emo} {meta&&meta.label}</span>
+                  <span style={{fontSize:13,fontWeight:800,color:C.primary}}>{n} 次</span>
+                </div>
+                <div style={{height:8,borderRadius:999,background:C.bgSoft,overflow:"hidden"}}>
+                  <div style={{width:`${(n/max)*100}%`,height:"100%",background:C.primary,borderRadius:999}}/>
+                </div>
+              </div>
+            );
+          })}
+      </Card>
+      <Card style={{marginBottom:14}}>
+        <SectionTitle>💗 心情分布</SectionTitle>
+        {stats.topMood.length===0 ? <Empty text="還沒有心情紀錄喔。"/> :
+          <div style={{display:"flex",justifyContent:"space-around",flexWrap:"wrap",gap:8}}>
+            {stats.topMood.map(([id,n])=>{
+              const mo=MOODS.find(m=>m.id===id);
+              return <div key={id} style={{textAlign:"center"}}><MoodFace id={id} size={38}/><div style={{fontSize:12,fontWeight:700,marginTop:4}}>{mo&&mo.label}</div><div style={{fontSize:12,fontWeight:800,color:C.primary}}>{n} 天</div></div>;
+            })}
+          </div>}
+      </Card>
+      <Card>
+        <SectionTitle>🌡️ 體溫 · ⚖️ 體重趨勢</SectionTitle>
+        {stats.series.length<2 ? <Empty text="紀錄兩天以上的體溫或體重，就會畫出趨勢線。"/> : <MiniChart series={stats.series}/>}
+        <div style={{marginTop:8,fontSize:12,color:C.textSoft,lineHeight:1.5}}>排卵期前後體溫會略為升高，觀察曲線能幫你抓到排卵跡象。</div>
+      </Card>
+    </div>
+  );
+}
+const StatCard=({big,unit,label,color})=>(
+  <Card style={{flex:1,textAlign:"center"}}>
+    <div style={{fontSize:40,fontWeight:800,color,lineHeight:1}}>{big}<span style={{fontSize:15,color:C.textSoft,marginLeft:2}}>{unit}</span></div>
+    <div style={{fontSize:13,color:C.textSoft,fontWeight:700,marginTop:6}}>{label}</div>
+  </Card>
+);
+function MiniChart({series}){
+  const W=320,H=180,pad=28;
+  const temps=series.map(s=>s.temp).filter(v=>v!=null);
+  const weights=series.map(s=>s.weight).filter(v=>v!=null);
+  const tMin=35.5,tMax=37.5;
+  const wMin=weights.length?Math.min(...weights)-1:0, wMax=weights.length?Math.max(...weights)+1:1;
+  const n=series.length;
+  const x=i=> pad + (n<=1?0:i*(W-2*pad)/(n-1));
+  const yT=v=> H-pad - (v-tMin)/(tMax-tMin)*(H-2*pad);
+  const yW=v=> H-pad - (v-wMin)/(wMax-wMin)*(H-2*pad);
+  const line=(getY,acc)=>{
+    let dpath="",started=false;
+    series.forEach((s,i)=>{ const v=s[acc]; if(v==null) return; const cmd=started?"L":"M"; dpath+=`${cmd}${x(i).toFixed(1)} ${getY(v).toFixed(1)} `; started=true; });
+    return dpath;
+  };
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{width:"100%",height:190}}>
+      {[0,0.5,1].map((f,i)=>{ const yy=pad+f*(H-2*pad); return <line key={i} x1={pad} y1={yy} x2={W-pad} y2={yy} stroke={C.line} strokeDasharray="3 3"/>; })}
+      <path d={line(yT,"temp")} fill="none" stroke={C.ovulation} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"/>
+      <path d={line(yW,"weight")} fill="none" stroke={C.primary} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"/>
+      {series.map((s,i)=> (i===0||i===n-1||i===Math.floor(n/2)) ? <text key={i} x={x(i)} y={H-8} fontSize="9" fill={C.textSoft} textAnchor="middle">{s.label}</text> : null)}
+      <g>
+        <circle cx={pad} cy={12} r={4} fill={C.ovulation}/><text x={pad+8} y={15} fontSize="10" fill={C.textSoft}>體溫</text>
+        <circle cx={pad+56} cy={12} r={4} fill={C.primary}/><text x={pad+64} y={15} fontSize="10" fill={C.textSoft}>體重</text>
+      </g>
+    </svg>
+  );
+}
+
+/* ---------- 提醒 ---------- */
+function RemindersView({data,setData,last,cycleLen,periodLen,openSetup}){
+  const set=(key,v)=>setData(d=>({...d,reminders:{...d.reminders,[key]:v}}));
+  const r=data.reminders;
+  const items=[
+    {key:"before3",title:"生理期前提醒",time:"前 3 天",color:C.period,text:"小提醒：過幾天月經可能就要來囉，記得隨身帶個衛生棉 🌸"},
+    {key:"ovulation",title:"排卵日提醒",time:"排卵當天",color:C.ovulation,text:"今天是排卵日，注意身體的小變化喔 ✨"},
+    {key:"nightly",title:"每日紀錄提醒",time:"每晚 9:00",color:C.primary,text:"忙碌了一天，來記錄一下今天的心情與身體狀況吧 🤎"},
+    {key:"warmth",title:"保暖提醒",time:"天冷 / 生理期",color:C.today,text:"今天記得多喝熱水、注意腹部保暖喔 ☕"},
+  ];
+  return (
+    <div>
+      <div style={{fontSize:22,fontWeight:800,marginBottom:6}}>🔔 溫柔提醒</div>
+      <div style={{fontSize:13,color:C.textSoft,marginBottom:16,lineHeight:1.6}}>選擇你想收到的貼心提醒，文案都幫你準備好了。</div>
+      {items.map(it=>(
+        <Card key={it.key} style={{marginBottom:12}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10}}>
+            <div style={{flex:1}}>
+              <div style={{display:"flex",alignItems:"center",gap:8}}>
+                <span style={{width:10,height:10,borderRadius:999,background:it.color}}/>
+                <span style={{fontSize:15,fontWeight:800}}>{it.title}</span>
+                <span style={{fontSize:11,fontWeight:700,color:C.textSoft,background:C.bgSoft,padding:"2px 8px",borderRadius:999}}>{it.time}</span>
+              </div>
+              <div style={{fontSize:13,color:C.textSoft,marginTop:8,lineHeight:1.6,background:C.bgSoft,padding:"8px 12px",borderRadius:12}}>{it.text}</div>
+            </div>
+            <Toggle on={!!r[it.key]} color={it.color} onClick={()=>set(it.key,!r[it.key])}/>
+          </div>
+        </Card>
+      ))}
+      <Card style={{marginTop:4}}>
+        <SectionTitle>⚙️ 週期設定</SectionTitle>
+        <Row label="上次生理期開始日" value={last?`${fromKey(last).getMonth()+1}/${fromKey(last).getDate()}`:"尚未設定"}/>
+        <Row label="平均週期長度" value={`${cycleLen} 天`}/>
+        <Row label="平均經期長度" value={`${periodLen} 天`}/>
+        <button onClick={openSetup} style={{...primaryBtn,marginTop:12}}>編輯週期設定</button>
+      </Card>
+      <div style={{fontSize:11,color:C.textSoft,textAlign:"center",marginTop:16,lineHeight:1.6,padding:"0 10px"}}>提醒的推播需在手機安裝版 App 中綁定本地通知才會實際跳出；此處為文案與開關的設定預覽。</div>
+    </div>
+  );
+}
+const Row=({label,value})=>(
+  <div style={{display:"flex",justifyContent:"space-between",padding:"8px 0",borderBottom:`1px solid ${C.line}`}}>
+    <span style={{fontSize:13,color:C.textSoft,fontWeight:700}}>{label}</span>
+    <span style={{fontSize:13,color:C.text,fontWeight:800}}>{value}</span>
+  </div>
+);
+const Toggle=({on,color,onClick})=>(
+  <button onClick={onClick} style={{width:48,height:28,borderRadius:999,border:"none",cursor:"pointer",background:on?color:C.line,position:"relative",transition:"background .2s",flexShrink:0}}>
+    <span style={{position:"absolute",top:3,left:on?23:3,width:22,height:22,borderRadius:999,background:"#fff",transition:"left .2s",boxShadow:"0 1px 3px rgba(0,0,0,0.15)"}}/>
+  </button>
+);
+
+/* ---------- 設定 ---------- */
+function SetupModal({data,setData,last,onClose}){
+  const [start,setStart]=useState(last||toKey(new Date()));
+  const [cycle,setCycle]=useState(data.settings.cycleLength);
+  const [period,setPeriod]=useState(data.settings.periodLength);
+  const save=()=>{
+    if(!start) return;
+    setData(d=>{
+      let periods=d.periods.filter(p=>p!==last);   // 移除舊的「上次開始日」，改用這次選的
+      if(!periods.includes(start)) periods.push(start);
+      periods.sort();
+      return {...d,settings:{cycleLength:cycle,periodLength:period},periods};
+    });
+    onClose();
+  };
+  return (
+    <div onClick={onClose} style={{position:"fixed",inset:0,background:"rgba(74,58,51,0.35)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:50}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:C.surface,width:"100%",maxWidth:480,borderRadius:"28px 28px 0 0",padding:"22px 20px calc(30px + env(safe-area-inset-bottom))"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
+          <div style={{fontSize:18,fontWeight:800}}>週期設定 🌸</div>
+          <button onClick={onClose} style={iconBtn}><Ic name="x" size={22} color={C.textSoft}/></button>
+        </div>
+        <label style={fieldLabel}>上次生理期開始日</label>
+        <input type="date" value={start} onChange={e=>setStart(e.target.value)} style={dateInput}/>
+        <label style={{...fieldLabel,marginTop:16}}>平均週期長度：{cycle} 天</label>
+        <input type="range" min={20} max={40} value={cycle} onChange={e=>setCycle(parseInt(e.target.value))} style={{width:"100%"}}/>
+        <label style={{...fieldLabel,marginTop:12}}>平均經期長度：{period} 天</label>
+        <input type="range" min={2} max={10} value={period} onChange={e=>setPeriod(parseInt(e.target.value))} style={{width:"100%"}}/>
+        <button onClick={save} style={{...primaryBtn,marginTop:22}}>儲存設定</button>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
